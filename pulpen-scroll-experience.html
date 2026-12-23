@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#f1f2ef" />
+  <title>Pen Study — Scroll-driven 3D</title>
+  <style>
+    :root {
+      --paper: #f1f2ef;
+      --ink: #17191b;
+      --muted: #737a7c;
+      --line: rgba(24, 29, 31, .13);
+      --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      --sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: auto; background: var(--paper); }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background:
+        radial-gradient(ellipse at 72% 24%, rgba(255,255,255,.94), transparent 42%),
+        linear-gradient(135deg, #f3f4f1 0%, #e9ecea 100%);
+      font-family: var(--sans);
+      overflow-x: hidden;
+    }
+    a { color: inherit; text-decoration: none; }
+    #webgl-stage {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    #webgl-stage canvas { display: block; width: 100%; height: 100%; pointer-events: auto; }
+    .grain {
+      position: fixed; inset: 0; z-index: 1; pointer-events: none; opacity: .12;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.18'/%3E%3C/svg%3E");
+    }
+    .site-nav {
+      position: absolute; top: 0; left: 0; right: 0; z-index: 5;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 25px clamp(20px, 4vw, 64px);
+      border-bottom: 1px solid rgba(22,26,28,.08);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-size: 11px; font-weight: 800; letter-spacing: .15em; text-transform: uppercase; }
+    .brand-mark { display: grid; place-items: center; width: 27px; height: 27px; border: 1px solid var(--ink); border-radius: 50%; font-family: var(--mono); font-size: 11px; }
+    .nav-right { display: flex; align-items: center; gap: 22px; color: #62696b; font-family: var(--mono); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+    .nav-right a { transition: color .2s; }
+    .nav-right a:hover { color: #111; }
+    main, footer { position: relative; z-index: 2; pointer-events: none; }
+    .hero-copy, .chapter-card, .intro-card, .scroll-link, .site-nav, .closing > * { pointer-events: auto; }
+    .hero {
+      min-height: 100svh; position: relative; display: flex; align-items: center;
+      padding: 130px clamp(20px, 8vw, 130px) 90px;
+      overflow: hidden;
+    }
+    .hero-copy { width: min(540px, 48vw); position: relative; z-index: 2; }
+    .eyebrow, .micro-label { color: #6e7778; font: 700 10px/1.5 var(--mono); letter-spacing: .17em; text-transform: uppercase; }
+    .eyebrow { display: flex; align-items: center; gap: 10px; margin: 0 0 27px; }
+    .eyebrow::before { content: ""; display: inline-block; width: 31px; height: 1px; background: #7d8585; }
+    h1 { margin: 0; font-size: clamp(58px, 9.4vw, 136px); line-height: .86; font-weight: 650; letter-spacing: -.09em; }
+    h1 span { display: block; color: #92999a; font-weight: 450; }
+    .hero-desc { max-width: 360px; margin: 31px 0 0; color: #656d6f; font-size: 14px; line-height: 1.8; }
+    .scroll-link {
+      display: inline-flex; align-items: center; gap: 15px; margin-top: 42px;
+      padding: 13px 0; border-bottom: 1px solid rgba(25,29,30,.42);
+      font: 700 10px var(--mono); letter-spacing: .1em; text-transform: uppercase;
+    }
+    .scroll-link .arrow { display: inline-grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 50%; font-size: 15px; transition: transform .25s; }
+    .scroll-link:hover .arrow { transform: translateY(4px); }
+    .hero-index { position: absolute; left: clamp(20px, 4vw, 64px); bottom: 28px; color: #8a9293; font: 10px var(--mono); letter-spacing: .12em; }
+    .hero-side-note { position: absolute; right: clamp(20px, 4vw, 64px); bottom: 28px; color: #8a9293; font: 10px var(--mono); text-align: right; letter-spacing: .08em; text-transform: uppercase; }
+    .model-caption {
+      position: fixed; z-index: 3; right: clamp(18px, 4vw, 62px); bottom: 28px;
+      width: 220px; pointer-events: none; color: #6d7576; text-align: right;
+      font: 9px/1.7 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+    }
+    .model-caption strong { display: block; margin-bottom: 3px; color: #303638; font-size: 10px; }
+    .journey { position: relative; }
+    .journey-intro {
+      min-height: 100svh; display: flex; align-items: center;
+      padding: 100px clamp(20px, 8vw, 130px);
+      pointer-events: none;
+    }
+    .journey-intro .intro-card { max-width: 430px; padding: 25px 28px; border-left: 1px solid rgba(20,24,25,.42); background: linear-gradient(90deg, rgba(241,242,239,.82), rgba(241,242,239,.22)); }
+    .intro-card h2 { margin: 12px 0; font-size: clamp(35px, 5vw, 66px); font-weight: 550; letter-spacing: -.065em; line-height: .98; }
+    .intro-card p:last-child { max-width: 330px; color: #697173; font-size: 13px; line-height: 1.8; }
+    .chapters { position: relative; }
+    .chapter {
+      min-height: 100svh; display: flex; align-items: center;
+      padding: 90px clamp(20px, 8vw, 130px);
+      position: relative;
+    }
+    .chapter-card {
+      width: min(410px, 43vw); padding: 25px 28px 28px;
+      background: linear-gradient(105deg, rgba(241,242,239,.91), rgba(241,242,239,.70) 72%, rgba(241,242,239,0));
+      border-top: 1px solid rgba(24,29,30,.22);
+      backdrop-filter: blur(2px);
+    }
+    .chapter-no { color: #92999a; font: 10px var(--mono); letter-spacing: .14em; }
+    .chapter-card h3 { margin: 18px 0 13px; font-size: clamp(35px, 5.2vw, 64px); font-weight: 550; line-height: .94; letter-spacing: -.07em; }
+    .chapter-card p { max-width: 330px; color: #657072; font-size: 13px; line-height: 1.85; }
+    .chapter-tags { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 23px; }
+    .chapter-tags span { padding: 7px 9px; border: 1px solid rgba(28,33,34,.13); border-radius: 99px; color: #646d6f; font: 9px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+    .chapter-right-note { position: absolute; right: clamp(20px, 4vw, 64px); bottom: 38px; color: #8a9293; font: 9px var(--mono); text-align: right; letter-spacing: .1em; text-transform: uppercase; }
+    .chapter-progress {
+      position: fixed; z-index: 6; right: 25px; top: 50%; transform: translateY(-50%);
+      display: flex; align-items: center; gap: 12px; pointer-events: none;
+    }
+    .chapter-progress .track { width: 2px; height: 116px; background: rgba(40,47,48,.15); position: relative; overflow: hidden; }
+    .chapter-progress .fill { position: absolute; top: 0; left: 0; right: 0; height: 100%; background: #262d2e; transform: scaleY(0); transform-origin: top; }
+    .chapter-progress .count { color: #596264; font: 10px var(--mono); writing-mode: vertical-rl; }
+    .closing {
+      min-height: 90svh; display: flex; align-items: center; justify-content: space-between; gap: 40px;
+      padding: 100px clamp(20px, 8vw, 130px);
+      border-top: 1px solid var(--line);
+      background: linear-gradient(90deg, rgba(241,242,239,.96), rgba(241,242,239,.75) 55%, rgba(241,242,239,.15));
+    }
+    .closing h2 { max-width: 700px; margin: 0; font-size: clamp(44px, 7.7vw, 106px); line-height: .9; font-weight: 550; letter-spacing: -.085em; }
+    .closing h2 span { color: #8b9495; }
+    .closing-copy { max-width: 260px; color: #697173; font-size: 12px; line-height: 1.8; }
+    .footer-line { display: flex; justify-content: space-between; padding: 18px clamp(20px, 4vw, 64px); border-top: 1px solid var(--line); color: #858d8e; font: 9px var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+    .scroll-progress { position: fixed; z-index: 8; top: 0; left: 0; width: 100%; height: 2px; background: rgba(20,25,26,.08); }
+    .scroll-progress span { display: block; width: 100%; height: 100%; background: #222a2b; transform: scaleX(0); transform-origin: left; }
+    #loading {
+      position: fixed; z-index: 10; inset: 0; display: grid; place-items: center;
+      color: #707879; background: var(--paper); font: 10px var(--mono); letter-spacing: .14em; text-transform: uppercase;
+      transition: opacity .5s ease;
+    }
+    #error { display:none; position:fixed; z-index:20; left:20px; right:20px; bottom:20px; padding:16px; background:#fff0f0; color:#8a3030; border:1px solid #e8bcbc; font:12px/1.6 var(--sans); }
+    @media (max-width: 760px) {
+      .site-nav { padding: 17px 18px; }
+      .nav-right { gap: 12px; font-size: 8px; }
+      .hero { align-items: flex-start; padding: 23vh 22px 80px; }
+      .hero-copy { width: 90%; }
+      h1 { font-size: clamp(57px, 16vw, 100px); }
+      .hero-desc { max-width: 270px; font-size: 12px; }
+      .hero-side-note { display: none; }
+      .journey-intro { min-height: 80svh; padding: 80px 20px; align-items: flex-end; }
+      .intro-card { max-width: 330px !important; }
+      .chapter { min-height: 100svh; align-items: flex-end; padding: 80px 14px 100px; }
+      .chapter-card { width: min(390px, 95vw); padding: 20px; background: linear-gradient(90deg, rgba(241,242,239,.94), rgba(241,242,239,.77)); }
+      .chapter-card h3 { font-size: clamp(38px, 12vw, 54px); }
+      .chapter-card p { font-size: 12px; }
+      .chapter-progress { right: 10px; }
+      .model-caption { right: 15px; bottom: 14px; width: 160px; font-size: 8px; }
+      .closing { min-height: 80svh; display: block; padding: 100px 22px 80px; }
+      .closing-copy { margin-top: 30px; }
+      .footer-line { font-size: 8px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
+</head>
+<body>
+  <div id="loading">Membangun objek 3D</div>
+  <div id="error"></div>
+  <div id="webgl-stage" aria-hidden="true"></div>
+  <div class="grain" aria-hidden="true"></div>
+  <div class="scroll-progress"><span id="page-progress"></span></div>
+
+  <header class="site-nav">
+    <a class="brand" href="#top"><span class="brand-mark">P.</span><span>Object / 001</span></a>
+    <nav class="nav-right"><a href="#journey">The construction</a><span>3D / product study</span></nav>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">A small study of everyday design</p>
+        <h1>Made to<br><span>make a mark.</span></h1>
+        <p class="hero-desc">Sebuah studi 3D tentang pulpen transparan 0,5 mm. Gulir halaman untuk melihat bentuk, material, isi tinta, dan bagaimana setiap komponennya dirangkai.</p>
+        <a class="scroll-link" href="#journey">Explore the object <span class="arrow">↓</span></a>
+      </div>
+      <div class="hero-index">PRODUCT STUDY &nbsp; / &nbsp; 001</div>
+      <div class="hero-side-note">150 mm reference length<br>0.5 mm ballpoint tip</div>
+    </section>
+
+    <section class="journey" id="journey" aria-label="Perjalanan melihat komponen pulpen">
+      <div class="chapters">
+        <article class="chapter" data-chapter="0">
+          <div class="chapter-card">
+            <span class="chapter-no">01 / THE SILHOUETTE</span>
+            <h3>Simple<br>by design.</h3>
+            <p>Bentuk panjang dan ramping menjadi karakter utama pulpen. Body transparan memperlihatkan isi di bagian dalam tanpa menghilangkan siluet luarnya.</p>
+            <div class="chapter-tags"><span>150 mm</span><span>Clear barrel</span></div>
+          </div>
+          <span class="chapter-right-note">01 — Overall form</span>
+        </article>
+
+        <article class="chapter" data-chapter="1">
+          <div class="chapter-card">
+            <span class="chapter-no">02 / THE MATERIAL</span>
+            <h3>Clear shell.<br>Hidden core.</h3>
+            <p>Shell transparan dibuat lebih lembut secara visual. Saat sudut pulpen berubah, tabung tinta di dalamnya menjadi lebih mudah terlihat.</p>
+            <div class="chapter-tags"><span>Transparent body</span><span>Ink refill</span></div>
+          </div>
+          <span class="chapter-right-note">02 — Material study</span>
+        </article>
+
+        <article class="chapter" data-chapter="2">
+          <div class="chapter-card">
+            <span class="chapter-no">03 / THE COMPONENTS</span>
+            <h3>Every part<br>has a place.</h3>
+            <p>Komponen dipisahkan mengikuti sumbu utama pulpen: tutup, body, refill, grip, ujung metal, dan penutup belakang. Ini adalah tampilan exploded view.</p>
+            <div class="chapter-tags"><span>Exploded view</span><span>6 assemblies</span></div>
+          </div>
+          <span class="chapter-right-note">03 — Internal structure</span>
+        </article>
+
+        <article class="chapter" data-chapter="3">
+          <div class="chapter-card">
+            <span class="chapter-no">04 / THE ASSEMBLY</span>
+            <h3>Back to<br>one piece.</h3>
+            <p>Seluruh bagian bergerak kembali ke posisi semula. Pulpen kembali menjadi satu objek utuh, siap digunakan untuk menulis.</p>
+            <div class="chapter-tags"><span>Reassembled</span><span>0.5 mm</span></div>
+          </div>
+          <span class="chapter-right-note">04 — Final assembly</span>
+        </article>
+      </div>
+    </section>
+
+    <section class="closing">
+      <div>
+        <p class="eyebrow">End of the study</p>
+        <h2>Small details.<br><span>Clear purpose.</span></h2>
+      </div>
+      <p class="closing-copy">Model ini dibuat secara prosedural dengan Three.js. Coba drag area model untuk mengubah sudut kamera, lalu scroll kembali untuk mengulang animasi.</p>
+    </section>
+  </main>
+
+  <div class="chapter-progress" aria-hidden="true">
+    <span class="count" id="chapter-count">01 / 04</span>
+    <span class="track"><i class="fill" id="chapter-fill"></i></span>
+  </div>
+  <div class="model-caption"><strong>Pen / 0.5</strong>Drag model to orbit · scroll to animate</div>
+  <footer class="footer-line"><span>Pen study / Three.js + GSAP</span><span>Designed as a scroll experience</span></footer>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const stage = document.getElementById('webgl-stage');
+    const loading = document.getElementById('loading');
+    const errorBox = document.getElementById('error');
+
+    try {
+      if (!window.gsap || !window.ScrollTrigger) throw new Error('GSAP atau ScrollTrigger tidak berhasil dimuat. Periksa koneksi internet.');
+      gsap.registerPlugin(ScrollTrigger);
+
+      // ---------- SCENE ----------
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.1, 1200);
+      camera.position.set(145, 76, 275);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 1.8));
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.22;
+      renderer.setClearColor(0x000000, 0);
+      stage.appendChild(renderer.domElement);
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.055;
+      controls.enableZoom = false; // Wheel tetap digunakan untuk scroll halaman.
+      controls.enablePan = false;
+      controls.enableRotate = innerWidth > 760; // Di mobile, swipe tetap untuk scroll halaman.
+      controls.minDistance = 175;
+      controls.maxDistance = 420;
+      controls.target.set(20, 0, 0);
+
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x9aa4a8, 2.15));
+      const keyLight = new THREE.DirectionalLight(0xffffff, 3.35);
+      keyLight.position.set(90, 125, 150);
+      scene.add(keyLight);
+      const fillLight = new THREE.DirectionalLight(0xe0edff, 1.8);
+      fillLight.position.set(-120, 20, -90);
+      scene.add(fillLight);
+      const rimLight = new THREE.PointLight(0xffffff, 850, 420, 2);
+      rimLight.position.set(40, -65, 130);
+      scene.add(rimLight);
+
+      const materials = {
+        glass: new THREE.MeshPhysicalMaterial({ color: 0xd9e7e9, metalness: .05, roughness: .16, transparent: true, opacity: .27, transmission: .16, thickness: 1.2, side: THREE.DoubleSide, depthWrite: false }),
+        cap: new THREE.MeshPhysicalMaterial({ color: 0xcbd9dc, metalness: .08, roughness: .13, transparent: true, opacity: .31, transmission: .18, thickness: 1.4, side: THREE.DoubleSide, depthWrite: false }),
+        black: new THREE.MeshStandardMaterial({ color: 0x17191c, roughness: .66, metalness: .08 }),
+        ink: new THREE.MeshStandardMaterial({ color: 0x080a0c, roughness: .34, metalness: .12 }),
+        metal: new THREE.MeshStandardMaterial({ color: 0xbfc7ca, roughness: .19, metalness: .92 }),
+        darkMetal: new THREE.MeshStandardMaterial({ color: 0x41494d, roughness: .25, metalness: .86 }),
+        innerPlastic: new THREE.MeshStandardMaterial({ color: 0x98a8ad, roughness: .28, metalness: .1, transparent: true, opacity: .62 }),
+        highlight: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .5 })
+      };
+
+      const pen = new THREE.Group();
+      pen.position.set(innerWidth < 760 ? 3 : 25, 0, 0);
+      pen.rotation.set(.1, -.16, -.72);
+      scene.add(pen);
+
+      const bodyGroup = new THREE.Group();
+      const inkGroup = new THREE.Group();
+      const gripGroup = new THREE.Group();
+      const tipGroup = new THREE.Group();
+      const tailGroup = new THREE.Group();
+      const capGroup = new THREE.Group();
+      pen.add(bodyGroup, inkGroup, gripGroup, tipGroup, tailGroup, capGroup);
+
+      function cylinder(parent, top, bottom, length, y, material, radial = 64, open = false) {
+        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(top, bottom, length, radial, 1, open), material);
+        mesh.position.y = y;
+        parent.add(mesh);
+        return mesh;
+      }
+      function ring(parent, radius, tube, y, material, radial = 64) {
+        const mesh = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 10, radial), material);
+        mesh.rotation.x = Math.PI / 2;
+        mesh.position.y = y;
+        parent.add(mesh);
+        return mesh;
+      }
+
+      // 1. Body luar transparan.
+      const bodyShell = cylinder(bodyGroup, 4.12, 4.12, 99, -15.5, materials.glass, 72, true);
+      bodyShell.renderOrder = 3;
+      ring(bodyGroup, 4.06, .24, 33.7, materials.darkMetal);
+      ring(bodyGroup, 4.04, .18, -65.1, materials.darkMetal);
+      const shineCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(3.35, -62, 2.25), new THREE.Vector3(3.35, -30, 2.25),
+        new THREE.Vector3(3.35, 5, 2.25), new THREE.Vector3(3.35, 29, 2.25)
+      ]);
+      bodyGroup.add(new THREE.Mesh(new THREE.TubeGeometry(shineCurve, 48, .085, 8, false), materials.highlight));
+
+      // 2. Refill / tabung tinta.
+      cylinder(inkGroup, 1.62, 1.62, 88, -13, materials.innerPlastic, 40, true);
+      cylinder(inkGroup, .82, .82, 82, -13, materials.ink, 32, false);
+      cylinder(inkGroup, 1.55, 1.55, 2.4, 31.3, materials.darkMetal, 32, false);
+      cylinder(inkGroup, 1.5, 1.5, 2.4, -57.3, materials.darkMetal, 32, false);
+
+      // 3. Grip hitam.
+      cylinder(gripGroup, 4.38, 4.22, 20, 36.5, materials.black, 72, false);
+      for (let i = 0; i < 5; i++) ring(gripGroup, 4.28, .10, 29.1 + i * 2.65, materials.darkMetal);
+      ring(gripGroup, 4.34, .18, 46.4, materials.darkMetal);
+
+      // 4. Ujung metal dan bola 0,5 mm.
+      const noseProfile = [
+        new THREE.Vector2(0, 43.8), new THREE.Vector2(3.88, 43.8), new THREE.Vector2(3.82, 45),
+        new THREE.Vector2(3.18, 49), new THREE.Vector2(2.35, 53.2), new THREE.Vector2(1.28, 57.2),
+        new THREE.Vector2(.62, 59.5), new THREE.Vector2(.43, 60.4), new THREE.Vector2(0, 60.7)
+      ];
+      const nose = new THREE.Mesh(new THREE.LatheGeometry(noseProfile, 72), materials.metal);
+      tipGroup.add(nose);
+      ring(tipGroup, 3.77, .16, 45, materials.darkMetal);
+      const nib = new THREE.Mesh(new THREE.SphereGeometry(.42, 24, 16), materials.darkMetal);
+      nib.position.set(0, 60.45, 0); nib.scale.set(.9, .75, .9); tipGroup.add(nib);
+      const nibPoint = new THREE.Mesh(new THREE.SphereGeometry(.19, 20, 12), materials.metal);
+      nibPoint.position.set(0, 60.67, 0); tipGroup.add(nibPoint);
+
+      // 5. Penutup belakang.
+      cylinder(tailGroup, 4, 4, 8.4, -69.1, materials.black, 64, false);
+      const tailRound = new THREE.Mesh(new THREE.SphereGeometry(3.95, 40, 20), materials.black);
+      tailRound.position.y = -73; tailRound.scale.y = .3; tailGroup.add(tailRound);
+      ring(tailGroup, 4, .22, -65.1, materials.darkMetal);
+      ring(tailGroup, 3.75, .11, -70.9, materials.darkMetal);
+
+      // 6. Tutup transparan dengan klip.
+      const capProfile = [
+        new THREE.Vector2(4.48, 43.4), new THREE.Vector2(5.04, 43.4), new THREE.Vector2(5.24, 45),
+        new THREE.Vector2(5.24, 67), new THREE.Vector2(5.05, 70.2), new THREE.Vector2(4.42, 73.6),
+        new THREE.Vector2(3.45, 75.1), new THREE.Vector2(.45, 75.1), new THREE.Vector2(.2, 74.45),
+        new THREE.Vector2(3.35, 72), new THREE.Vector2(4.48, 68), new THREE.Vector2(4.48, 44.3)
+      ];
+      const capShell = new THREE.Mesh(new THREE.LatheGeometry(capProfile, 72), materials.cap);
+      capShell.renderOrder = 5; capGroup.add(capShell);
+      ring(capGroup, 5.02, .18, 44, materials.darkMetal);
+      const clipShape = new THREE.Shape();
+      clipShape.moveTo(-1.05, 10.5); clipShape.lineTo(1.05, 10.5); clipShape.lineTo(1.05, -5.8);
+      clipShape.quadraticCurveTo(1.05, -9, 0, -10); clipShape.quadraticCurveTo(-1.05, -9, -1.05, -5.8); clipShape.closePath();
+      const clipGeometry = new THREE.ExtrudeGeometry(clipShape, { depth: .62, bevelEnabled: true, bevelSegments: 3, steps: 1, bevelSize: .18, bevelThickness: .16, curveSegments: 10 });
+      const clip = new THREE.Mesh(clipGeometry, materials.darkMetal);
+      clip.position.set(0, 59, 4.92); capGroup.add(clip);
+      const clipAnchor = new THREE.Mesh(new THREE.SphereGeometry(1.15, 24, 16), materials.metal);
+      clipAnchor.position.set(0, 70.2, 4.95); clipAnchor.scale.set(.85, .65, .45); capGroup.add(clipAnchor);
+
+      // ---------- GSAP SCROLL STORY ----------
+      const chapterCount = document.getElementById('chapter-count');
+      const chapterFill = document.getElementById('chapter-fill');
+      const pageProgress = document.getElementById('page-progress');
+      const chapters = [...document.querySelectorAll('[data-chapter]')];
+      const startPose = { x: 25, y: 0, z: 0, rx: .1, ry: -.16, rz: -.72 };
+
+      // Semua transform dimulai dari posisi utuh; scroll mengendalikan timeline ini secara langsung.
+      const story = gsap.timeline({
+        defaults: { ease: 'none' },
+        scrollTrigger: {
+          trigger: '#journey', start: 'top top', end: 'bottom bottom', scrub: 1.15,
+          invalidateOnRefresh: true,
+          onUpdate: self => {
+            const p = self.progress;
+            const active = Math.min(3, Math.floor(p * 4));
+            chapterCount.textContent = `0${active + 1} / 04`;
+            chapterFill.style.transform = `scaleY(${p})`;
+            chapters.forEach((el, i) => el.classList.toggle('is-active', i === active));
+          }
+        }
+      });
+
+      story.addLabel('silhouette', 0)
+        .to(pen.rotation, { y: .45, z: -.25, x: .18, duration: 1 }, 0)
+        .to(pen.position, { x: innerWidth < 760 ? 0 : 34, y: 0, duration: 1 }, 0)
+        .addLabel('material', 1)
+        .to(pen.rotation, { y: 1.05, z: -.05, x: .24, duration: 1 }, 1)
+        .to(bodyShell.material, { opacity: .105, duration: 1 }, 1)
+        .to(capGroup.position, { y: 20, duration: 1 }, 1.12)
+        .addLabel('exploded', 2)
+        .to(inkGroup.position, { y: -12, x: -1, duration: 1 }, 2)
+        .to(gripGroup.position, { y: 12, duration: 1 }, 2)
+        .to(tipGroup.position, { y: 22, duration: 1 }, 2)
+        .to(tailGroup.position, { y: -13, duration: 1 }, 2)
+        .to(capGroup.position, { y: 49, x: 2, duration: 1 }, 2)
+        .to(pen.rotation, { y: 1.5, z: .12, x: .38, duration: 1 }, 2)
+        .addLabel('reassemble', 3)
+        .to(inkGroup.position, { x: 0, y: 0, duration: 1 }, 3)
+        .to(gripGroup.position, { y: 0, duration: 1 }, 3)
+        .to(tipGroup.position, { y: 0, duration: 1 }, 3)
+        .to(tailGroup.position, { y: 0, duration: 1 }, 3)
+        .to(capGroup.position, { x: 0, y: 0, duration: 1 }, 3)
+        .to(bodyShell.material, { opacity: .27, duration: 1 }, 3)
+        .to(pen.rotation, { x: startPose.rx, y: startPose.ry, z: startPose.rz, duration: 1 }, 3)
+        .to(pen.position, { x: innerWidth < 760 ? 3 : startPose.x, duration: 1 }, 3);
+
+      // Progress bar halaman secara keseluruhan dan reveal judul awal.
+      gsap.to(pageProgress, {
+        scaleX: 1, ease: 'none',
+        scrollTrigger: { trigger: document.body, start: 'top top', end: 'bottom bottom', scrub: true }
+      });
+      gsap.from('.hero-copy > *', { y: 28, opacity: 0, duration: .9, stagger: .09, ease: 'power3.out', delay: .15 });
+      gsap.from('.site-nav', { y: -18, opacity: 0, duration: .7, ease: 'power2.out' });
+
+      // ---------- RENDER LOOP ----------
+      function render() {
+        requestAnimationFrame(render);
+        controls.update();
+        renderer.render(scene, camera);
+      }
+      render();
+
+      addEventListener('resize', () => {
+        camera.aspect = innerWidth / innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(innerWidth, innerHeight);
+        renderer.setPixelRatio(Math.min(devicePixelRatio, 1.8));
+        ScrollTrigger.refresh();
+      });
+
+      // Hilangkan loader setelah frame pertama tersedia.
+      requestAnimationFrame(() => {
+        loading.style.opacity = '0';
+        setTimeout(() => loading.remove(), 550);
+        ScrollTrigger.refresh();
+      });
+    } catch (error) {
+      console.error(error);
+      errorBox.style.display = 'block';
+      errorBox.textContent = 'Model gagal dimuat: ' + (error?.message || error) + '. Jalankan melalui Live Server dan pastikan koneksi internet tersedia untuk memuat Three.js dan GSAP.';
+      loading.remove();
+    }
+  </script>
+</body>
+</html>

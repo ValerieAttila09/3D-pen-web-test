@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Model 3D Pulpen — Three.js</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #17191c;
+      --muted: #6c7279;
+      --line: rgba(25, 29, 34, .12);
+      --panel: rgba(255, 255, 255, .82);
+    }
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+    body {
+      color: var(--ink);
+      background: #edf0f2;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    #stage { position: fixed; inset: 0; }
+    canvas { display: block; width: 100%; height: 100%; }
+    .topbar {
+      position: absolute; z-index: 2; top: 22px; left: 24px; right: 24px;
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;
+      pointer-events: none;
+    }
+    .heading, .panel { pointer-events: auto; }
+    .eyebrow { margin: 0 0 7px; color: #71777e; font-size: 10px; font-weight: 750; letter-spacing: .18em; text-transform: uppercase; }
+    h1 { margin: 0; font-size: clamp(21px, 3vw, 30px); font-weight: 650; letter-spacing: -.045em; }
+    .subtitle { margin: 7px 0 0; color: var(--muted); font-size: 12px; }
+    .panel {
+      display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px;
+      padding: 9px; border: 1px solid var(--line); border-radius: 15px;
+      background: var(--panel); box-shadow: 0 8px 30px rgba(30, 38, 45, .07);
+      backdrop-filter: blur(14px);
+    }
+    button {
+      appearance: none; border: 1px solid rgba(20, 24, 28, .12); border-radius: 9px;
+      padding: 10px 13px; color: #272b30; background: #fff; cursor: pointer;
+      font-family: inherit; font-weight: 600; font-size: 12px; line-height: 1.1; transition: background .18s, color .18s, transform .18s, border-color .18s;
+    }
+    button:hover { transform: translateY(-1px); border-color: rgba(20,24,28,.3); }
+    button.primary { color: #fff; background: #20252a; border-color: #20252a; }
+    button:focus-visible { outline: 3px solid rgba(52, 119, 199, .35); outline-offset: 2px; }
+    .bottom {
+      position: absolute; z-index: 2; left: 24px; right: 24px; bottom: 20px;
+      display: flex; justify-content: space-between; align-items: flex-end; gap: 18px; pointer-events: none;
+    }
+    .legend, .hint {
+      border: 1px solid var(--line); border-radius: 13px; background: var(--panel);
+      box-shadow: 0 8px 30px rgba(30, 38, 45, .05); backdrop-filter: blur(12px);
+      padding: 12px 15px; pointer-events: auto;
+    }
+    .legend-title { margin: 0 0 8px; color: #7b8188; font-size: 9px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+    .parts { display: flex; flex-wrap: wrap; gap: 7px 13px; max-width: 600px; }
+    .part { display: inline-flex; align-items: center; gap: 6px; color: #4e555c; font-size: 10px; white-space: nowrap; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #7b858e; }
+    .dot.glass { background: #9bbbc6; }
+    .dot.black { background: #24272b; }
+    .dot.metal { background: #b7bdc2; }
+    .hint { color: #737a81; font-size: 10px; line-height: 1.5; text-align: right; }
+    .hint strong { color: #343a40; font-weight: 700; }
+    #loading {
+      position: absolute; inset: 0; display: grid; place-items: center; z-index: 5;
+      color: #6d747b; font-size: 12px; letter-spacing: .04em; pointer-events: none;
+      transition: opacity .4s;
+    }
+    #error {
+      display: none; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      width: min(440px, calc(100% - 40px)); padding: 18px; border: 1px solid #e5c4c4;
+      border-radius: 12px; background: #fff; color: #813838; font-size: 13px; line-height: 1.6; z-index: 10;
+    }
+    @media (max-width: 700px) {
+      .topbar { top: 14px; left: 14px; right: 14px; flex-direction: column; }
+      .panel { justify-content: flex-start; }
+      .bottom { left: 14px; right: 14px; bottom: 12px; flex-direction: column; align-items: stretch; }
+      .hint { text-align: left; }
+      .legend, .hint { padding: 10px 12px; }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <main id="stage" aria-label="Penampil model 3D pulpen">
+    <div id="loading">Menyiapkan model 3D…</div>
+    <div id="error"></div>
+    <header class="topbar">
+      <div class="heading">
+        <p class="eyebrow">Three.js · Product study</p>
+        <h1>Model 3D Pulpen</h1>
+        <p class="subtitle">Pulpen transparan · ujung 0,5 mm · panjang referensi ±150 mm</p>
+      </div>
+      <nav class="panel" aria-label="Kontrol model">
+        <button id="capButton" class="primary" type="button">Lepas tutup</button>
+        <button id="explodeButton" type="button">Pisahkan komponen</button>
+        <button id="resetButton" type="button">Reset tampilan</button>
+      </nav>
+    </header>
+    <footer class="bottom">
+      <section class="legend">
+        <p class="legend-title">Komponen model</p>
+        <div class="parts">
+          <span class="part"><i class="dot glass"></i>Body transparan</span>
+          <span class="part"><i class="dot"></i>Tabung tinta</span>
+          <span class="part"><i class="dot black"></i>Grip karet</span>
+          <span class="part"><i class="dot metal"></i>Ujung metal</span>
+          <span class="part"><i class="dot glass"></i>Tutup + klip</span>
+          <span class="part"><i class="dot black"></i>Penutup belakang</span>
+        </div>
+      </section>
+      <aside class="hint"><strong>Interaksi</strong><br>Drag: putar · Scroll: zoom · Klik tombol: ubah susunan</aside>
+    </footer>
+  </main>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const stage = document.getElementById('stage');
+    const loading = document.getElementById('loading');
+    const errorBox = document.getElementById('error');
+
+    try {
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0xedf0f2);
+      scene.fog = new THREE.Fog(0xedf0f2, 280, 520);
+
+      const camera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.1, 1000);
+      camera.position.set(142, 82, 235);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.12;
+      stage.prepend(renderer.domElement);
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.06;
+      controls.minDistance = 115;
+      controls.maxDistance = 430;
+      controls.target.set(0, 0, 0);
+
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x9aa4ad, 2.0));
+      const keyLight = new THREE.DirectionalLight(0xffffff, 3.2);
+      keyLight.position.set(70, 125, 120);
+      scene.add(keyLight);
+      const fillLight = new THREE.DirectionalLight(0xdcecff, 1.7);
+      fillLight.position.set(-100, 15, -75);
+      scene.add(fillLight);
+      const rimLight = new THREE.PointLight(0xffffff, 700, 360, 2);
+      rimLight.position.set(15, -55, 100);
+      scene.add(rimLight);
+
+      const materials = {
+        glass: new THREE.MeshPhysicalMaterial({
+          color: 0xd6e5e9, metalness: 0.08, roughness: 0.16,
+          transparent: true, opacity: 0.25, transmission: 0.22,
+          thickness: 1.1, side: THREE.DoubleSide, depthWrite: false
+        }),
+        cap: new THREE.MeshPhysicalMaterial({
+          color: 0xc9d7db, metalness: 0.12, roughness: 0.12,
+          transparent: true, opacity: 0.29, transmission: 0.28,
+          thickness: 1.4, side: THREE.DoubleSide, depthWrite: false
+        }),
+        black: new THREE.MeshStandardMaterial({ color: 0x17191c, roughness: 0.72, metalness: 0.08 }),
+        ink: new THREE.MeshStandardMaterial({ color: 0x090b0e, roughness: 0.34, metalness: 0.12 }),
+        metal: new THREE.MeshStandardMaterial({ color: 0xb9c1c6, roughness: 0.2, metalness: 0.92 }),
+        darkMetal: new THREE.MeshStandardMaterial({ color: 0x42494e, roughness: 0.26, metalness: 0.86 }),
+        innerPlastic: new THREE.MeshStandardMaterial({ color: 0x9aaab0, roughness: 0.27, metalness: 0.16, transparent: true, opacity: 0.58 }),
+        highlight: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 })
+      };
+
+      const pen = new THREE.Group();
+      pen.rotation.z = -Math.PI / 4;
+      scene.add(pen);
+
+      const bodyGroup = new THREE.Group();
+      const inkGroup = new THREE.Group();
+      const gripGroup = new THREE.Group();
+      const tipGroup = new THREE.Group();
+      const tailGroup = new THREE.Group();
+      const capGroup = new THREE.Group();
+      pen.add(bodyGroup, inkGroup, gripGroup, tipGroup, tailGroup, capGroup);
+
+      function addCylinder(parent, radiusTop, radiusBottom, length, y, material, radial = 64, open = false) {
+        const mesh = new THREE.Mesh(
+          new THREE.CylinderGeometry(radiusTop, radiusBottom, length, radial, 1, open), material
+        );
+        mesh.position.y = y;
+        parent.add(mesh);
+        return mesh;
+      }
+
+      function addRing(parent, radius, tube, y, material, radial = 64) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 10, radial), material);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = y;
+        parent.add(ring);
+        return ring;
+      }
+
+      // 1. BODY: tabung luar transparan, panjang sekitar 99 mm.
+      const bodyShell = addCylinder(bodyGroup, 4.12, 4.12, 99, -15.5, materials.glass, 72, true);
+      bodyShell.renderOrder = 3;
+      addRing(bodyGroup, 4.06, 0.24, 33.7, materials.darkMetal);
+      addRing(bodyGroup, 4.04, 0.18, -65.1, materials.darkMetal);
+
+      // Garis pantulan tipis pada permukaan tabung agar bentuk transparan lebih terbaca.
+      const shineCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(3.35, -62, 2.25),
+        new THREE.Vector3(3.35, -30, 2.25),
+        new THREE.Vector3(3.35, 5, 2.25),
+        new THREE.Vector3(3.35, 29, 2.25)
+      ]);
+      const bodyShine = new THREE.Mesh(new THREE.TubeGeometry(shineCurve, 40, 0.085, 8, false), materials.highlight);
+      bodyGroup.add(bodyShine);
+
+      // 2. REFILL / TINTA: tabung isi dan batang tinta hitam di dalam body.
+      addCylinder(inkGroup, 1.62, 1.62, 88, -13, materials.innerPlastic, 40, true);
+      addCylinder(inkGroup, 0.82, 0.82, 82, -13, materials.ink, 32, false);
+      addCylinder(inkGroup, 1.55, 1.55, 2.4, 31.3, materials.darkMetal, 32, false);
+      addCylinder(inkGroup, 1.5, 1.5, 2.4, -57.3, materials.darkMetal, 32, false);
+
+      // 3. GRIP: bagian pegangan hitam dekat ujung pulpen.
+      addCylinder(gripGroup, 4.38, 4.22, 20, 36.5, materials.black, 72, false);
+      for (let i = 0; i < 5; i++) {
+        addRing(gripGroup, 4.28, 0.10, 29.1 + i * 2.65, materials.darkMetal, 64);
+      }
+      addRing(gripGroup, 4.34, 0.18, 46.4, materials.darkMetal);
+
+      // 4. UJUNG METAL / MATA PULPEN 0,5 mm.
+      const noseProfile = [
+        new THREE.Vector2(0.0, 43.8),
+        new THREE.Vector2(3.88, 43.8),
+        new THREE.Vector2(3.82, 45.0),
+        new THREE.Vector2(3.18, 49.0),
+        new THREE.Vector2(2.35, 53.2),
+        new THREE.Vector2(1.28, 57.2),
+        new THREE.Vector2(0.62, 59.5),
+        new THREE.Vector2(0.43, 60.4),
+        new THREE.Vector2(0.0, 60.7)
+      ];
+      const nose = new THREE.Mesh(new THREE.LatheGeometry(noseProfile, 64), materials.metal);
+      noseGroupAdd();
+      function noseGroupAdd() { tipGroup.add(nose); }
+      addRing(tipGroup, 3.77, 0.16, 45.0, materials.darkMetal);
+      const nib = new THREE.Mesh(new THREE.SphereGeometry(0.42, 24, 16), materials.darkMetal);
+      nib.position.set(0, 60.45, 0);
+      nib.scale.set(0.9, 0.75, 0.9);
+      tipGroup.add(nib);
+      const nibPoint = new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 12), materials.metal);
+      nibPoint.position.set(0, 60.67, 0);
+      tipGroup.add(nibPoint);
+
+      // 5. PENUTUP BELAKANG: plug hitam pada ujung belakang barrel.
+      addCylinder(tailGroup, 4.0, 4.0, 8.4, -69.1, materials.black, 64, false);
+      const tailRound = new THREE.Mesh(new THREE.SphereGeometry(3.95, 40, 20), materials.black);
+      tailRound.position.y = -73.0;
+      tailRound.scale.y = 0.30;
+      tailGroup.add(tailRound);
+      addRing(tailGroup, 4.0, 0.22, -65.1, materials.darkMetal);
+      addRing(tailGroup, 3.75, 0.11, -70.9, materials.darkMetal);
+
+      // 6. TUTUP TRANSPARAN: shell berongga dengan ujung membulat.
+      const capProfile = [
+        new THREE.Vector2(4.48, 43.4),
+        new THREE.Vector2(5.04, 43.4),
+        new THREE.Vector2(5.24, 45.0),
+        new THREE.Vector2(5.24, 67.0),
+        new THREE.Vector2(5.05, 70.2),
+        new THREE.Vector2(4.42, 73.6),
+        new THREE.Vector2(3.45, 75.1),
+        new THREE.Vector2(0.45, 75.1),
+        new THREE.Vector2(0.20, 74.45),
+        new THREE.Vector2(3.35, 72.0),
+        new THREE.Vector2(4.48, 68.0),
+        new THREE.Vector2(4.48, 44.3)
+      ];
+      const capShell = new THREE.Mesh(new THREE.LatheGeometry(capProfile, 72), materials.cap);
+      capShell.renderOrder = 5;
+      capGroup.add(capShell);
+      addRing(capGroup, 5.02, 0.18, 44.0, materials.darkMetal);
+
+      // Klip tutup: bentuk pipih memanjang di sisi luar tutup.
+      const clipShape = new THREE.Shape();
+      clipShape.moveTo(-1.05, 10.5);
+      clipShape.lineTo(1.05, 10.5);
+      clipShape.lineTo(1.05, -5.8);
+      clipShape.quadraticCurveTo(1.05, -9.0, 0.0, -10.0);
+      clipShape.quadraticCurveTo(-1.05, -9.0, -1.05, -5.8);
+      clipShape.closePath();
+      const clipGeometry = new THREE.ExtrudeGeometry(clipShape, {
+        depth: 0.62, bevelEnabled: true, bevelSegments: 3,
+        steps: 1, bevelSize: 0.18, bevelThickness: 0.16, curveSegments: 10
+      });
+      const clip = new THREE.Mesh(clipGeometry, materials.darkMetal);
+      clip.position.set(0, 59.0, 4.92);
+      capGroup.add(clip);
+      const clipAnchor = new THREE.Mesh(new THREE.SphereGeometry(1.15, 24, 16), materials.metal);
+      clipAnchor.position.set(0, 70.2, 4.95);
+      clipAnchor.scale.set(0.85, 0.65, 0.45);
+      capGroup.add(clipAnchor);
+
+      // Kontrol animasi komponen.
+      const motion = {
+        exploded: false,
+        capOn: true,
+        targets: {
+          ink: new THREE.Vector3(0, 0, 0),
+          grip: new THREE.Vector3(0, 0, 0),
+          tip: new THREE.Vector3(0, 0, 0),
+          tail: new THREE.Vector3(0, 0, 0),
+          cap: new THREE.Vector3(0, 0, 0)
+        }
+      };
+
+      function updateTargets() {
+        const e = motion.exploded;
+        motion.targets.ink.set(0, 0, e ? 7 : 0);
+        motion.targets.grip.set(0, e ? 7 : 0, 0);
+        motion.targets.tip.set(0, e ? 14 : 0, 0);
+        motion.targets.tail.set(0, e ? -10 : 0, 0);
+        motion.targets.cap.set(0, e ? 38 : (motion.capOn ? 0 : 23), 0);
+        document.getElementById('capButton').textContent = motion.capOn ? 'Lepas tutup' : 'Pasang tutup';
+        document.getElementById('explodeButton').textContent = e ? 'Rangkai komponen' : 'Pisahkan komponen';
+      }
+
+      document.getElementById('capButton').addEventListener('click', () => {
+        motion.capOn = !motion.capOn;
+        updateTargets();
+      });
+      document.getElementById('explodeButton').addEventListener('click', () => {
+        motion.exploded = !motion.exploded;
+        updateTargets();
+      });
+      document.getElementById('resetButton').addEventListener('click', () => {
+        motion.exploded = false;
+        motion.capOn = true;
+        updateTargets();
+        camera.position.set(142, 82, 235);
+        controls.target.set(0, 0, 0);
+        controls.update();
+      });
+      updateTargets();
+
+      function smoothPosition(object, target, factor = 0.09) {
+        object.position.lerp(target, factor);
+      }
+
+      function animate() {
+        requestAnimationFrame(animate);
+        smoothPosition(inkGroup, motion.targets.ink);
+        smoothPosition(gripGroup, motion.targets.grip);
+        smoothPosition(tipGroup, motion.targets.tip);
+        smoothPosition(tailGroup, motion.targets.tail);
+        smoothPosition(capGroup, motion.targets.cap);
+        controls.update();
+        renderer.render(scene, camera);
+      }
+      animate();
+
+      addEventListener('resize', () => {
+        camera.aspect = innerWidth / innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(innerWidth, innerHeight);
+        renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      });
+
+      loading.style.opacity = '0';
+      setTimeout(() => loading.remove(), 500);
+    } catch (error) {
+      console.error(error);
+      errorBox.style.display = 'block';
+      errorBox.textContent = 'Model 3D gagal dimuat: ' + (error?.message || error) + '. Coba jalankan file ini melalui server lokal dan pastikan koneksi internet tersedia untuk memuat Three.js.';
+      loading.remove();
+    }
+  </script>
+</body>
+</html>

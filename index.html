@@ -1,0 +1,1359 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#111315" />
+  <title>Pen Study — Awwwards-Grade Scroll 3D Experience</title>
+  <style>
+    :root {
+      --bg-top: #111315;
+      --bg-bottom: #0b0d0e;
+      --vignette-opacity: 0.34;
+      --ink: #f1f3f2;
+      --ink-soft: #9aa2a4;
+      --muted: #8b9395;
+      --line: rgba(241, 243, 242, 0.14);
+      --card-bg: rgba(17, 19, 21, 0.78);
+      --card-fade: rgba(17, 19, 21, 0.08);
+      --pill-bg: rgba(18, 21, 24, 0.88);
+      --pill-border: rgba(241, 243, 242, 0.2);
+      --accent: #38bdf8;
+      --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      --sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: auto; background: var(--bg-bottom); }
+    html.lenis, html.lenis body { height: auto; }
+    .lenis.lenis-smooth { scroll-behavior: auto !important; }
+    .lenis.lenis-smooth [data-lenis-prevent] { overscroll-behavior: contain; }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--bg-bottom);
+      font-family: var(--sans);
+      overflow-x: hidden;
+    }
+    a { color: inherit; text-decoration: none; }
+    button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+
+    #webgl-stage {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    #webgl-stage canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      pointer-events: auto;
+    }
+
+    .vignette {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      opacity: var(--vignette-opacity);
+      background: radial-gradient(circle at 58% 48%, transparent 46%, #000000 100%);
+    }
+    .grain {
+      position: fixed; inset: 0; z-index: 1; pointer-events: none; opacity: .10;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.18'/%3E%3C/svg%3E");
+    }
+
+    /* Kursor Kustom Kontekstual (Desktop Pointer Only) */
+    #custom-cursor {
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 30;
+      pointer-events: none;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      transform: translate3d(-100px, -100px, 0);
+      will-change: transform;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      #custom-cursor { display: flex; }
+    }
+    .cursor-ring {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 1.5px solid var(--ink);
+      background: rgba(255, 255, 255, 0.06);
+      backdrop-filter: blur(2px);
+      transition: width .28s cubic-bezier(.16,1,.3,1), height .28s cubic-bezier(.16,1,.3,1), border-color .25s, background .25s;
+    }
+    .cursor-label {
+      padding: 4px 8px;
+      border-radius: 99px;
+      background: var(--pill-bg);
+      border: 1px solid var(--pill-border);
+      color: var(--ink);
+      font: 700 8.5px/1 var(--mono);
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      opacity: 0;
+      transform: translateX(-4px);
+      transition: opacity .22s ease, transform .22s ease;
+      white-space: nowrap;
+    }
+    #custom-cursor.is-orbit .cursor-ring {
+      width: 34px;
+      height: 34px;
+      border-color: var(--ink);
+    }
+    #custom-cursor.is-orbit .cursor-label,
+    #custom-cursor.is-inspect .cursor-label {
+      opacity: 1;
+      transform: translateX(0);
+    }
+    #custom-cursor.is-inspect .cursor-ring {
+      width: 38px;
+      height: 38px;
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.14);
+    }
+    #custom-cursor.is-dragging .cursor-ring {
+      width: 24px;
+      height: 24px;
+      background: rgba(255, 255, 255, 0.18);
+    }
+    #custom-cursor.is-link .cursor-ring {
+      width: 28px;
+      height: 28px;
+      opacity: 0.5;
+    }
+
+    /* Layer Label Komponen Melayang (3D-to-2D Callouts) */
+    #callouts-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 3;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .callout {
+      position: absolute;
+      top: 0;
+      left: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      opacity: 0;
+      will-change: transform, opacity;
+      transform: translate3d(-999px, -999px, 0);
+      transition: filter .25s ease;
+    }
+    .callout-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--dot-color, #38bdf8);
+      box-shadow: 0 0 0 3px rgba(125, 145, 150, 0.24);
+      flex-shrink: 0;
+      transition: transform .25s ease;
+    }
+    .callout-stem {
+      width: 18px;
+      height: 1px;
+      background: var(--line);
+      flex-shrink: 0;
+      transition: width .25s ease, background .25s ease;
+    }
+    .callout-pill {
+      padding: 6px 10px;
+      border: 1px solid var(--pill-border);
+      border-radius: 7px;
+      background: var(--pill-bg);
+      backdrop-filter: blur(8px);
+      font-family: var(--mono);
+      line-height: 1.35;
+      white-space: nowrap;
+      transition: border-color .25s ease, transform .25s ease, box-shadow .25s ease;
+    }
+    .callout-pill strong {
+      display: block;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .06em;
+      color: var(--ink);
+      text-transform: uppercase;
+    }
+    .callout-pill span {
+      display: block;
+      font-size: 8.5px;
+      letter-spacing: .05em;
+      color: var(--muted);
+    }
+    .callout-pill em {
+      display: none;
+      margin-top: 4px;
+      padding-top: 4px;
+      border-top: 1px solid var(--line);
+      font-style: normal;
+      font-family: var(--sans);
+      font-size: 10.5px;
+      color: var(--ink-soft);
+      white-space: normal;
+      max-width: 190px;
+    }
+    .callout.is-left { flex-direction: row-reverse; }
+    .callout.is-focused .callout-dot { transform: scale(1.45); }
+    .callout.is-focused .callout-stem { width: 26px; background: var(--dot-color, #38bdf8); }
+    .callout.is-focused .callout-pill {
+      border-color: var(--dot-color, #38bdf8);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+    }
+    .callout.is-focused .callout-pill em { display: block; }
+
+    /* Navigasi & Sound Toggle */
+    .site-nav {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 9;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 22px clamp(20px, 4vw, 64px);
+      border-bottom: 1px solid var(--line);
+      backdrop-filter: blur(6px);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-size: 11px; font-weight: 800; letter-spacing: .15em; text-transform: uppercase; }
+    .brand-mark { display: grid; place-items: center; width: 27px; height: 27px; border: 1px solid var(--ink); border-radius: 50%; font-family: var(--mono); font-size: 11px; }
+    .nav-right { display: flex; align-items: center; gap: 20px; color: var(--muted); font-family: var(--mono); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+    .nav-right a { transition: color .2s; }
+    .nav-right a:hover { color: var(--ink); }
+
+    .sound-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 11px;
+      border: 1px solid var(--line);
+      border-radius: 99px;
+      color: var(--ink);
+      font: 700 9.5px/1 var(--mono);
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      transition: border-color .25s, background .25s;
+    }
+    .sound-btn:hover {
+      border-color: var(--ink);
+      background: rgba(128, 140, 144, 0.12);
+    }
+    .sound-bars {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 10px;
+    }
+    .sound-bars i {
+      display: block;
+      width: 2px;
+      height: 3px;
+      background: var(--muted);
+      border-radius: 1px;
+      transition: background .25s;
+    }
+    .sound-btn.is-on .sound-bars i {
+      background: var(--accent);
+      animation: eqPulse .75s ease-in-out infinite alternate;
+    }
+    .sound-btn.is-on .sound-bars i:nth-child(2) { animation-delay: .18s; }
+    .sound-btn.is-on .sound-bars i:nth-child(3) { animation-delay: .36s; }
+    @keyframes eqPulse {
+      from { height: 3px; }
+      to { height: 10px; }
+    }
+
+    main, footer { position: relative; z-index: 2; pointer-events: none; }
+    .hero-copy, .chapter-card, .scroll-link, .site-nav, .closing > * { pointer-events: auto; }
+
+    /* Tipografi Kinetik (Masked Line Reveal) */
+    .line-mask {
+      display: block;
+      overflow: hidden;
+      padding-bottom: 0.08em;
+      margin-bottom: -0.08em;
+    }
+    .line-inner {
+      display: block;
+      will-change: transform;
+    }
+
+    .hero {
+      min-height: 100svh; position: relative; display: flex; align-items: center;
+      padding: 130px clamp(20px, 8vw, 130px) 90px;
+      overflow: hidden;
+    }
+    .hero-copy { width: min(560px, 50vw); position: relative; z-index: 2; }
+    .eyebrow, .micro-label { color: var(--muted); font: 700 10px/1.5 var(--mono); letter-spacing: .17em; text-transform: uppercase; }
+    .eyebrow { display: flex; align-items: center; gap: 10px; margin: 0 0 27px; }
+    .eyebrow::before { content: ""; display: inline-block; width: 31px; height: 1px; background: var(--muted); }
+    h1 { margin: 0; font-size: clamp(58px, 9.4vw, 136px); line-height: .88; font-weight: 650; letter-spacing: -.085em; }
+    h1 .sub-line { color: var(--ink-soft); font-weight: 450; }
+    .hero-desc { max-width: 370px; margin: 31px 0 0; color: var(--muted); font-size: 14px; line-height: 1.8; }
+    .scroll-link {
+      display: inline-flex; align-items: center; gap: 15px; margin-top: 42px;
+      padding: 13px 0; border-bottom: 1px solid var(--line);
+      font: 700 10px var(--mono); letter-spacing: .1em; text-transform: uppercase;
+    }
+    .scroll-link .arrow { display: inline-grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 50%; font-size: 15px; transition: transform .25s; }
+    .scroll-link:hover .arrow { transform: translateY(4px); }
+    .hero-index { position: absolute; left: clamp(20px, 4vw, 64px); bottom: 28px; color: var(--muted); font: 10px var(--mono); letter-spacing: .12em; }
+    .hero-side-note { position: absolute; right: clamp(20px, 4vw, 64px); bottom: 28px; color: var(--muted); font: 10px var(--mono); text-align: right; letter-spacing: .08em; text-transform: uppercase; }
+
+    .model-caption {
+      position: fixed; z-index: 4; right: clamp(18px, 4vw, 62px); bottom: 28px;
+      width: 240px; pointer-events: none; color: var(--muted); text-align: right;
+      font: 9px/1.7 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+    }
+    .model-caption strong { display: block; margin-bottom: 3px; color: var(--ink); font-size: 10px; }
+
+    .journey { position: relative; }
+    .chapters { position: relative; }
+    .chapter {
+      min-height: 100svh; display: flex; align-items: center;
+      padding: 90px clamp(20px, 8vw, 130px);
+      position: relative;
+    }
+    .chapter-card {
+      width: min(415px, 43vw); padding: 25px 28px 28px;
+      background: linear-gradient(105deg, var(--card-bg), var(--card-bg) 72%, var(--card-fade));
+      border-top: 1px solid var(--line);
+      backdrop-filter: blur(6px);
+    }
+    .chapter-no { color: var(--muted); font: 10px var(--mono); letter-spacing: .14em; }
+    .chapter-card h3 { margin: 18px 0 13px; font-size: clamp(35px, 5.2vw, 64px); font-weight: 550; line-height: .96; letter-spacing: -.07em; }
+    .chapter-card p { max-width: 335px; color: var(--muted); font-size: 13px; line-height: 1.85; }
+    .chapter-tags { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 23px; }
+    .chapter-tags span { padding: 7px 9px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font: 9px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+    .chapter-right-note { position: absolute; right: clamp(20px, 4vw, 64px); bottom: 38px; color: var(--muted); font: 9px var(--mono); text-align: right; letter-spacing: .1em; text-transform: uppercase; }
+
+    .chapter-progress {
+      position: fixed; z-index: 6; right: 25px; top: 50%; transform: translateY(-50%);
+      display: flex; align-items: center; gap: 12px; pointer-events: none;
+    }
+    .chapter-progress .track { width: 2px; height: 116px; background: var(--line); position: relative; overflow: hidden; }
+    .chapter-progress .fill { position: absolute; top: 0; left: 0; right: 0; height: 100%; background: var(--ink); transform: scaleY(0); transform-origin: top; }
+    .chapter-progress .count { color: var(--muted); font: 10px var(--mono); writing-mode: vertical-rl; }
+
+    .closing {
+      min-height: 90svh; display: flex; align-items: center; justify-content: space-between; gap: 40px;
+      padding: 100px clamp(20px, 8vw, 130px);
+      border-top: 1px solid var(--line);
+      background: linear-gradient(90deg, var(--card-bg), var(--card-bg) 55%, var(--card-fade));
+    }
+    .closing h2 { max-width: 700px; margin: 0; font-size: clamp(44px, 7.7vw, 106px); line-height: .92; font-weight: 550; letter-spacing: -.085em; }
+    .closing h2 .sub-line { color: var(--ink-soft); }
+    .closing-copy { max-width: 270px; color: var(--muted); font-size: 12px; line-height: 1.8; }
+    .footer-line { display: flex; justify-content: space-between; padding: 18px clamp(20px, 4vw, 64px); border-top: 1px solid var(--line); color: var(--muted); font: 9px var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+    .scroll-progress { position: fixed; z-index: 12; top: 0; left: 0; width: 100%; height: 2px; background: var(--line); }
+    .scroll-progress span { display: block; width: 100%; height: 100%; background: var(--ink); transform: scaleX(0); transform-origin: left; }
+
+    #loading {
+      position: fixed; z-index: 40; inset: 0; display: grid; place-items: center;
+      color: #9aa2a4; background: #111315; font: 10px var(--mono); letter-spacing: .14em; text-transform: uppercase;
+      transition: opacity .5s ease;
+    }
+    #error { display:none; position:fixed; z-index:50; left:20px; right:20px; bottom:20px; padding:16px; background:#fff0f0; color:#8a3030; border:1px solid #e8bcbc; font:12px/1.6 var(--sans); }
+
+    @media (max-width: 760px) {
+      .site-nav { padding: 15px 18px; }
+      .nav-right { gap: 10px; font-size: 8px; }
+      .nav-right span.hide-sm { display: none; }
+      .hero { align-items: flex-start; padding: 21vh 22px 80px; }
+      .hero-copy { width: 92%; }
+      h1 { font-size: clamp(57px, 16vw, 100px); }
+      .hero-desc { max-width: 270px; font-size: 12px; }
+      .hero-side-note { display: none; }
+      .chapter { min-height: 100svh; align-items: flex-end; padding: 80px 14px 100px; }
+      .chapter-card { width: min(390px, 95vw); padding: 20px; }
+      .chapter-card h3 { font-size: clamp(38px, 12vw, 54px); }
+      .chapter-card p { font-size: 12px; }
+      .chapter-progress { right: 10px; }
+      .model-caption { right: 15px; bottom: 14px; width: 170px; font-size: 8px; }
+      .callout-stem { width: 10px; }
+      .callout-pill { padding: 4px 7px; }
+      .callout-pill strong { font-size: 8.5px; }
+      .callout-pill span, .callout-pill em { display: none !important; }
+      .closing { min-height: 80svh; display: block; padding: 100px 22px 80px; }
+      .closing-copy { margin-top: 30px; }
+      .footer-line { font-size: 8px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lenis@1.1.18/dist/lenis.min.js"></script>
+</head>
+<body>
+  <div id="loading">Menyiapkan Studio & Objek 3D</div>
+  <div id="error"></div>
+  <div id="webgl-stage" aria-hidden="true"></div>
+  <div class="vignette" aria-hidden="true"></div>
+  <div class="grain" aria-hidden="true"></div>
+  <div id="callouts-layer" aria-hidden="true"></div>
+  <div class="scroll-progress"><span id="page-progress"></span></div>
+
+  <!-- Kursor Kustom Kontekstual -->
+  <div id="custom-cursor" aria-hidden="true">
+    <span class="cursor-ring"></span>
+    <span class="cursor-label" id="cursor-label">DRAG 360°</span>
+  </div>
+
+  <header class="site-nav">
+    <a class="brand" href="#top"><span class="brand-mark">P.</span><span>Object / 001</span></a>
+    <nav class="nav-right">
+      <a href="#journey">Construction</a>
+      <span class="hide-sm">3D / Study</span>
+      <button type="button" class="sound-btn" id="sound-toggle" aria-pressed="false">
+        <span class="sound-bars"><i></i><i></i><i></i></span>
+        <span id="sound-text">Sound: Off</span>
+      </button>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">A small study of everyday design</p>
+        <h1 class="kinetic-title">
+          <span class="line-mask"><span class="line-inner">Made to</span></span>
+          <span class="line-mask"><span class="line-inner sub-line">make a mark.</span></span>
+        </h1>
+        <p class="hero-desc">Sebuah studi 3D interaktif tentang pulpen transparan 0,5 mm. Gulir untuk membedah konstruksi internal, atau arahkan kursor ke komponen untuk inspeksi detail.</p>
+        <a class="scroll-link" href="#journey">Explore the object <span class="arrow">↓</span></a>
+      </div>
+      <div class="hero-index">PRODUCT STUDY &nbsp; / &nbsp; 001</div>
+      <div class="hero-side-note">150 mm reference length<br>0.5 mm ballpoint tip</div>
+    </section>
+
+    <section class="journey" id="journey" aria-label="Perjalanan melihat komponen pulpen">
+      <div class="chapters">
+        <article class="chapter" data-chapter="0">
+          <div class="chapter-card">
+            <span class="chapter-no">01 / THE SILHOUETTE</span>
+            <h3 class="kinetic-title">
+              <span class="line-mask"><span class="line-inner">Simple</span></span>
+              <span class="line-mask"><span class="line-inner">by design.</span></span>
+            </h3>
+            <p>Bentuk panjang dan ramping menjadi karakter utama pulpen. Body transparan memantulkan pencahayaan studio sekaligus memperlihatkan inti di dalamnya.</p>
+            <div class="chapter-tags"><span>150 mm</span><span>Room HDRI</span></div>
+          </div>
+          <span class="chapter-right-note">01 — Overall form</span>
+        </article>
+
+        <article class="chapter" data-chapter="1">
+          <div class="chapter-card">
+            <span class="chapter-no">02 / THE MATERIAL</span>
+            <h3 class="kinetic-title">
+              <span class="line-mask"><span class="line-inner">Clear shell.</span></span>
+              <span class="line-mask"><span class="line-inner">Hidden core.</span></span>
+            </h3>
+            <p>Shell transparan bertransisi ke mode cetak biru teknis. Garis konstruksi CAD dan tabung tinta 0,82 mm di dalamnya mulai terlihat jelas.</p>
+            <div class="chapter-tags"><span>Blueprint edges</span><span>Ink refill</span></div>
+          </div>
+          <span class="chapter-right-note">02 — Material study</span>
+        </article>
+
+        <article class="chapter" data-chapter="2">
+          <div class="chapter-card">
+            <span class="chapter-no">03 / THE COMPONENTS</span>
+            <h3 class="kinetic-title">
+              <span class="line-mask"><span class="line-inner">Every part</span></span>
+              <span class="line-mask"><span class="line-inner">has a place.</span></span>
+            </h3>
+            <p>Keenam rakitan dipisahkan mengikuti sumbu utama pulpen. Arahkan kursor langsung ke salah satu komponen 3D untuk mengisolasi dan memeriksa spesifikasinya.</p>
+            <div class="chapter-tags"><span>Hover inspect</span><span>6 assemblies</span></div>
+          </div>
+          <span class="chapter-right-note">03 — Internal structure</span>
+        </article>
+
+        <article class="chapter" data-chapter="3">
+          <div class="chapter-card">
+            <span class="chapter-no">04 / THE ASSEMBLY</span>
+            <h3 class="kinetic-title">
+              <span class="line-mask"><span class="line-inner">Back to</span></span>
+              <span class="line-mask"><span class="line-inner">one piece.</span></span>
+            </h3>
+            <p>Seluruh bagian bergerak kembali dengan presisi mekanis hingga tutup kembali mengunci. Pulpen kembali menjadi satu objek utuh, siap digunakan.</p>
+            <div class="chapter-tags"><span>Reassembled</span><span>0.5 mm</span></div>
+          </div>
+          <span class="chapter-right-note">04 — Final assembly</span>
+        </article>
+      </div>
+    </section>
+
+    <section class="closing">
+      <div>
+        <p class="eyebrow">End of the study</p>
+        <h2 class="kinetic-title">
+          <span class="line-mask"><span class="line-inner">Small details.</span></span>
+          <span class="line-mask"><span class="line-inner sub-line">Clear purpose.</span></span>
+        </h2>
+      </div>
+      <p class="closing-copy">Model prosedural dengan pantulan studio HDRI, post-processing bloom, raycaster inspection, dan audio sintesis Web Audio API.</p>
+    </section>
+  </main>
+
+  <div class="chapter-progress" aria-hidden="true">
+    <span class="count" id="chapter-count">01 / 04</span>
+    <span class="track"><i class="fill" id="chapter-fill"></i></span>
+  </div>
+  <div class="model-caption"><strong>Pen / 0.5</strong>Drag to orbit · Hover part to inspect</div>
+  <footer class="footer-line"><span>Pen study / Three.js + GSAP + Lenis</span><span>Interactive 3D Product Study</span></footer>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+    const stage = document.getElementById('webgl-stage');
+    const loading = document.getElementById('loading');
+    const errorBox = document.getElementById('error');
+    const calloutsLayer = document.getElementById('callouts-layer');
+
+    try {
+      if (!window.gsap || !window.ScrollTrigger) {
+        throw new Error('GSAP atau ScrollTrigger gagal dimuat. Periksa koneksi internet.');
+      }
+      gsap.registerPlugin(ScrollTrigger);
+
+      // =========================================================================
+      // 1. PROCEDURAL SOUND DESIGN (WEB AUDIO API - ZERO EXTERNAL FILES)
+      // =========================================================================
+      class SoundEngine {
+        constructor() {
+          this.ctx = null;
+          this.enabled = false;
+        }
+        toggle() {
+          this.enabled = !this.enabled;
+          if (this.enabled) {
+            if (!this.ctx) {
+              const AudioCtx = window.AudioContext || window.webkitAudioContext;
+              this.ctx = new AudioCtx();
+            }
+            if (this.ctx.state === 'suspended') this.ctx.resume();
+            this.playHoverTick(920);
+          }
+          return this.enabled;
+        }
+        playHoverTick(freq = 1080) {
+          if (!this.enabled || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now);
+          osc.frequency.exponentialRampToValueAtTime(freq * 1.35, now + 0.028);
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(0.032, now + 0.004);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+          osc.connect(gain).connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.035);
+        }
+        playChapterDetent() {
+          if (!this.enabled || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(240, now);
+          osc.frequency.exponentialRampToValueAtTime(95, now + 0.045);
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(0.055, now + 0.005);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
+          osc.connect(gain).connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.055);
+        }
+        playCapClick() {
+          if (!this.enabled || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          // Stage 1: Mechanical plastic detent
+          const osc1 = this.ctx.createOscillator();
+          const gain1 = this.ctx.createGain();
+          osc1.type = 'triangle';
+          osc1.frequency.setValueAtTime(520, now);
+          osc1.frequency.exponentialRampToValueAtTime(140, now + 0.035);
+          gain1.gain.setValueAtTime(0.08, now);
+          gain1.gain.exponentialRampToValueAtTime(0.0001, now + 0.04);
+          osc1.connect(gain1).connect(this.ctx.destination);
+          osc1.start(now);
+          osc1.stop(now + 0.042);
+
+          // Stage 2: Crisp metallic lock ring
+          const osc2 = this.ctx.createOscillator();
+          const gain2 = this.ctx.createGain();
+          osc2.type = 'sine';
+          osc2.frequency.setValueAtTime(2450, now + 0.018);
+          osc2.frequency.exponentialRampToValueAtTime(1650, now + 0.068);
+          gain2.gain.setValueAtTime(0.0001, now + 0.018);
+          gain2.gain.linearRampToValueAtTime(0.05, now + 0.022);
+          gain2.gain.exponentialRampToValueAtTime(0.0001, now + 0.072);
+          osc2.connect(gain2).connect(this.ctx.destination);
+          osc2.start(now + 0.018);
+          osc2.stop(now + 0.075);
+        }
+      }
+
+      const sound = new SoundEngine();
+      const soundBtn = document.getElementById('sound-toggle');
+      const soundText = document.getElementById('sound-text');
+      soundBtn.addEventListener('click', () => {
+        const isOn = sound.toggle();
+        soundBtn.classList.toggle('is-on', isOn);
+        soundBtn.setAttribute('aria-pressed', String(isOn));
+        soundText.textContent = isOn ? 'Sound: On' : 'Sound: Off';
+      });
+
+      // =========================================================================
+      // 2. LENIS SMOOTH SCROLL + VELOCITY TRACKING
+      // =========================================================================
+      let scrollVelocity = 0;
+      let lenis = null;
+      if (window.Lenis) {
+        lenis = new Lenis({
+          duration: 1.2,
+          easing: t => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+          smoothWheel: true,
+          touchMultiplier: 1.4
+        });
+        lenis.on('scroll', e => {
+          scrollVelocity = e.velocity || 0;
+          ScrollTrigger.update();
+        });
+        gsap.ticker.add(time => lenis.raf(time * 1000));
+        gsap.ticker.lagSmoothing(0);
+      }
+
+      document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+        anchor.addEventListener('click', e => {
+          const targetId = anchor.getAttribute('href');
+          if (!targetId || targetId === '#') return;
+          const targetEl = document.querySelector(targetId);
+          if (targetEl && lenis) {
+            e.preventDefault();
+            lenis.scrollTo(targetEl, { duration: 1.4 });
+          }
+        });
+      });
+
+      // =========================================================================
+      // 3. THREE.JS SCENE, STUDIO ROOM ENVIRONMENT & POST-PROCESSING
+      // =========================================================================
+      const scene = new THREE.Scene();
+      const bgColor = new THREE.Color('#0f1113');
+      scene.background = bgColor;
+
+      const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.1, 1200);
+      camera.position.set(145, 76, 275);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 1.8));
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+      stage.appendChild(renderer.domElement);
+
+      // Studio HDRI Reflections tanpa file eksternal (RoomEnvironment)
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      pmremGenerator.compileEquirectangularShader();
+      const roomEnv = new RoomEnvironment();
+      const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
+      scene.environment = envRT.texture;
+      roomEnv.dispose();
+      pmremGenerator.dispose();
+
+      // Post-Processing Pipeline (EffectComposer + UnrealBloomPass + OutputPass)
+      const renderTarget = new THREE.WebGLRenderTarget(innerWidth, innerHeight, {
+        type: THREE.HalfFloatType,
+        samples: 4
+      });
+      const composer = new EffectComposer(renderer, renderTarget);
+      const renderPass = new RenderPass(scene, camera);
+      composer.addPass(renderPass);
+
+      const bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(innerWidth, innerHeight),
+        0.34, // strength (berkurang otomatis saat masuk light mode)
+        0.55, // radius
+        0.86  // threshold tinggi agar hanya kilau spekular tajam yang berpendar
+      );
+      composer.addPass(bloomPass);
+
+      const outputPass = new OutputPass();
+      composer.addPass(outputPass);
+
+      // OrbitControls
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.055;
+      controls.enableZoom = false;
+      controls.enablePan = false;
+      controls.enableRotate = innerWidth > 760;
+      controls.minDistance = 175;
+      controls.maxDistance = 420;
+      controls.target.set(20, 0, 0);
+
+      // Pencahayaan Studio Pendukung
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x8d999e, 1.35));
+      const keyLight = new THREE.DirectionalLight(0xffffff, 2.5);
+      keyLight.position.set(90, 125, 150);
+      scene.add(keyLight);
+      const fillLight = new THREE.DirectionalLight(0xd8ecff, 1.35);
+      fillLight.position.set(-120, 20, -90);
+      scene.add(fillLight);
+      const rimLight = new THREE.PointLight(0xffffff, 780, 440, 2);
+      rimLight.position.set(40, -65, 130);
+      scene.add(rimLight);
+
+      // =========================================================================
+      // 4. MATERIALS & PROCEDURAL 3D PEN ASSEMBLY
+      // =========================================================================
+      const partRegistry = {
+        cap: {
+          name: 'Cap & Clip',
+          spec: 'PC Shell · 32 mm',
+          desc: 'Tutup polikarbonat bening dengan klip pegas logam yang menjaga mata pena tetap kedap udara.',
+          color: '#38bdf8',
+          localPos: [0, 62, 5.5],
+          align: 'right',
+          group: new THREE.Group(),
+          meshes: [],
+          edgeMats: [],
+          baseOpacity: 0.34,
+          currentScale: 1
+        },
+        tip: {
+          name: '0.5mm Nib',
+          spec: 'Tungsten Carbide',
+          desc: 'Kerucut kuningan berlapis krom dengan bola tungsten karbida presisi 0,5 mm.',
+          color: '#f59e0b',
+          localPos: [0, 54, 2.5],
+          align: 'right',
+          group: new THREE.Group(),
+          meshes: [],
+          edgeMats: [],
+          baseOpacity: 1.0,
+          currentScale: 1
+        },
+        grip: {
+          name: 'Grip Section',
+          spec: 'Matte ABS · 20 mm',
+          desc: 'Silinder ABS bertekstur cincin mikro untuk kestabilan cengkeraman jari saat menulis.',
+          color: '#10b981',
+          localPos: [0, 36, 4.4],
+          align: 'left',
+          group: new THREE.Group(),
+          meshes: [],
+          edgeMats: [],
+          baseOpacity: 1.0,
+          currentScale: 1
+        },
+        ink: {
+          name: 'Ink Refill',
+          spec: '0.82 mm Core',
+          desc: 'Tabung polipropilena berisi tinta pigmen hitam viskositas rendah untuk garis konsisten.',
+          color: '#a855f7',
+          localPos: [0, -10, 1.8],
+          align: 'left',
+          group: new THREE.Group(),
+          meshes: [],
+          edgeMats: [],
+          baseOpacity: 0.85,
+          currentScale: 1
+        },
+        body: {
+          name: 'Clear Barrel',
+          spec: '150 mm Axis',
+          desc: 'Bodi utama berbahan resin transparan yang memamerkan kapasitas tinta secara langsung.',
+          color: '#0ea5e9',
+          localPos: [0, -34, 4.2],
+          align: 'right',
+          group: new THREE.Group(),
+          meshes: [],
+          edgeMats: [],
+          baseOpacity: 0.30,
+          currentScale: 1
+        },
+        tail: {
+          name: 'End Plug',
+          spec: 'Press-fit Seal',
+          desc: 'Penutup belakang berventilasi mikro yang menyeimbangkan tekanan udara di dalam barrel.',
+          color: '#f43f5e',
+          localPos: [0, -69, 4.0],
+          align: 'right',
+          group: new THREE.Group(),
+          meshes: [],
+          edgeMats: [],
+          baseOpacity: 1.0,
+          currentScale: 1
+        }
+      };
+
+      // Setiap komponen memakai material sendiri agar opacity saat hover inspection bisa diatur per bagian
+      function createPartMaterials() {
+        return {
+          glass: new THREE.MeshPhysicalMaterial({
+            color: 0xdbe9eb, metalness: 0.05, roughness: 0.12,
+            clearcoat: 1.0, clearcoatRoughness: 0.08, envMapIntensity: 1.35,
+            transparent: true, opacity: 0.30, side: THREE.DoubleSide, depthWrite: false
+          }),
+          cap: new THREE.MeshPhysicalMaterial({
+            color: 0xcfdde0, metalness: 0.06, roughness: 0.10,
+            clearcoat: 1.0, clearcoatRoughness: 0.06, envMapIntensity: 1.4,
+            transparent: true, opacity: 0.34, side: THREE.DoubleSide, depthWrite: false
+          }),
+          black: new THREE.MeshStandardMaterial({
+            color: 0x181b1e, roughness: 0.52, metalness: 0.14, envMapIntensity: 0.85,
+            transparent: true, opacity: 1.0
+          }),
+          ink: new THREE.MeshStandardMaterial({
+            color: 0x090b0d, roughness: 0.28, metalness: 0.18, envMapIntensity: 0.9,
+            transparent: true, opacity: 1.0
+          }),
+          metal: new THREE.MeshStandardMaterial({
+            color: 0xd0d7da, roughness: 0.15, metalness: 0.94, envMapIntensity: 1.45,
+            transparent: true, opacity: 1.0
+          }),
+          darkMetal: new THREE.MeshStandardMaterial({
+            color: 0x454e52, roughness: 0.22, metalness: 0.88, envMapIntensity: 1.2,
+            transparent: true, opacity: 1.0
+          }),
+          innerPlastic: new THREE.MeshStandardMaterial({
+            color: 0x9aaab0, roughness: 0.26, metalness: 0.12, envMapIntensity: 1.0,
+            transparent: true, opacity: 0.68
+          }),
+          highlight: new THREE.MeshBasicMaterial({
+            color: 0xffffff, transparent: true, opacity: 0.55
+          })
+        };
+      }
+
+      const sharedEdgeColor = new THREE.Color(0.55, 0.74, 0.80);
+      const scrollVisualState = {
+        bodyOpacity: 0.30,
+        edgeOpacity: 0.24,
+        calloutOpacity: 0
+      };
+
+      function registerMesh(partKey, mesh, baseOp = 1.0, edgeAngle = 0) {
+        mesh.userData.partKey = partKey;
+        mesh.userData.baseOpacity = baseOp;
+        partRegistry[partKey].meshes.push(mesh);
+
+        if (edgeAngle > 0) {
+          const edges = new THREE.EdgesGeometry(mesh.geometry, edgeAngle);
+          const edgeMat = new THREE.LineBasicMaterial({
+            color: sharedEdgeColor.clone(),
+            transparent: true,
+            opacity: scrollVisualState.edgeOpacity
+          });
+          const line = new THREE.LineSegments(edges, edgeMat);
+          mesh.add(line);
+          partRegistry[partKey].edgeMats.push(edgeMat);
+        }
+        return mesh;
+      }
+
+      function addCylinder(partKey, top, bottom, length, y, material, baseOp = 1.0, radial = 64, open = false, edgeAngle = 0) {
+        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(top, bottom, length, radial, 1, open), material);
+        mesh.position.y = y;
+        partRegistry[partKey].group.add(mesh);
+        return registerMesh(partKey, mesh, baseOp, edgeAngle);
+      }
+
+      function addRing(partKey, radius, tube, y, material, baseOp = 1.0, radial = 64) {
+        const mesh = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 10, radial), material);
+        mesh.rotation.x = Math.PI / 2;
+        mesh.position.y = y;
+        partRegistry[partKey].group.add(mesh);
+        return registerMesh(partKey, mesh, baseOp, 0);
+      }
+
+      // Pivot wrapper untuk Velocity Inertia Tilt
+      const penInertiaPivot = new THREE.Group();
+      scene.add(penInertiaPivot);
+
+      const pen = new THREE.Group();
+      pen.position.set(innerWidth < 760 ? 3 : 25, 0, 0);
+      pen.rotation.set(0.1, -0.16, -0.72);
+      penInertiaPivot.add(pen);
+
+      Object.values(partRegistry).forEach(part => pen.add(part.group));
+
+      // 1. Body luar transparan
+      const bodyMats = createPartMaterials();
+      const bodyShell = addCylinder('body', 4.12, 4.12, 99, -15.5, bodyMats.glass, 0.30, 72, true, 25);
+      bodyShell.renderOrder = 3;
+      addRing('body', 4.06, 0.24, 33.7, bodyMats.darkMetal, 1.0);
+      addRing('body', 4.04, 0.18, -65.1, bodyMats.darkMetal, 1.0);
+      const shineCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(3.35, -62, 2.25), new THREE.Vector3(3.35, -30, 2.25),
+        new THREE.Vector3(3.35, 5, 2.25), new THREE.Vector3(3.35, 29, 2.25)
+      ]);
+      const shineMesh = new THREE.Mesh(new THREE.TubeGeometry(shineCurve, 48, 0.085, 8, false), bodyMats.highlight);
+      partRegistry.body.group.add(shineMesh);
+      registerMesh('body', shineMesh, 0.55, 0);
+
+      // 2. Refill / tabung tinta
+      const inkMats = createPartMaterials();
+      addCylinder('ink', 1.62, 1.62, 88, -13, inkMats.innerPlastic, 0.68, 40, true, 25);
+      addCylinder('ink', 0.82, 0.82, 82, -13, inkMats.ink, 1.0, 32, false, 0);
+      addCylinder('ink', 1.55, 1.55, 2.4, 31.3, inkMats.darkMetal, 1.0, 32, false, 22);
+      addCylinder('ink', 1.5, 1.5, 2.4, -57.3, inkMats.darkMetal, 1.0, 32, false, 22);
+
+      // 3. Grip hitam
+      const gripMats = createPartMaterials();
+      addCylinder('grip', 4.38, 4.22, 20, 36.5, gripMats.black, 1.0, 72, false, 24);
+      for (let i = 0; i < 5; i++) addRing('grip', 4.28, 0.10, 29.1 + i * 2.65, gripMats.darkMetal, 1.0);
+      addRing('grip', 4.34, 0.18, 46.4, gripMats.darkMetal, 1.0);
+
+      // 4. Ujung metal dan bola 0,5 mm
+      const tipMats = createPartMaterials();
+      const noseProfile = [
+        new THREE.Vector2(0, 43.8), new THREE.Vector2(3.88, 43.8), new THREE.Vector2(3.82, 45),
+        new THREE.Vector2(3.18, 49), new THREE.Vector2(2.35, 53.2), new THREE.Vector2(1.28, 57.2),
+        new THREE.Vector2(0.62, 59.5), new THREE.Vector2(0.43, 60.4), new THREE.Vector2(0, 60.7)
+      ];
+      const nose = new THREE.Mesh(new THREE.LatheGeometry(noseProfile, 72), tipMats.metal);
+      partRegistry.tip.group.add(nose);
+      registerMesh('tip', nose, 1.0, 20);
+      addRing('tip', 3.77, 0.16, 45, tipMats.darkMetal, 1.0);
+
+      const nib = new THREE.Mesh(new THREE.SphereGeometry(0.42, 24, 16), tipMats.darkMetal);
+      nib.position.set(0, 60.45, 0); nib.scale.set(0.9, 0.75, 0.9);
+      partRegistry.tip.group.add(nib);
+      registerMesh('tip', nib, 1.0, 0);
+
+      const nibPoint = new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 12), tipMats.metal);
+      nibPoint.position.set(0, 60.67, 0);
+      partRegistry.tip.group.add(nibPoint);
+      registerMesh('tip', nibPoint, 1.0, 0);
+
+      // 5. Penutup belakang
+      const tailMats = createPartMaterials();
+      addCylinder('tail', 4, 4, 8.4, -69.1, tailMats.black, 1.0, 64, false, 24);
+      const tailRound = new THREE.Mesh(new THREE.SphereGeometry(3.95, 40, 20), tailMats.black);
+      tailRound.position.y = -73; tailRound.scale.y = 0.3;
+      partRegistry.tail.group.add(tailRound);
+      registerMesh('tail', tailRound, 1.0, 0);
+      addRing('tail', 4, 0.22, -65.1, tailMats.darkMetal, 1.0);
+      addRing('tail', 3.75, 0.11, -70.9, tailMats.darkMetal, 1.0);
+
+      // 6. Tutup transparan dengan klip
+      const capMats = createPartMaterials();
+      const capProfile = [
+        new THREE.Vector2(4.48, 43.4), new THREE.Vector2(5.04, 43.4), new THREE.Vector2(5.24, 45),
+        new THREE.Vector2(5.24, 67), new THREE.Vector2(5.05, 70.2), new THREE.Vector2(4.42, 73.6),
+        new THREE.Vector2(3.45, 75.1), new THREE.Vector2(0.45, 75.1), new THREE.Vector2(0.2, 74.45),
+        new THREE.Vector2(3.35, 72), new THREE.Vector2(4.48, 68), new THREE.Vector2(4.48, 44.3)
+      ];
+      const capShell = new THREE.Mesh(new THREE.LatheGeometry(capProfile, 72), capMats.cap);
+      capShell.renderOrder = 5;
+      partRegistry.cap.group.add(capShell);
+      registerMesh('cap', capShell, 0.34, 22);
+      addRing('cap', 5.02, 0.18, 44, capMats.darkMetal, 1.0);
+
+      const clipShape = new THREE.Shape();
+      clipShape.moveTo(-1.05, 10.5); clipShape.lineTo(1.05, 10.5); clipShape.lineTo(1.05, -5.8);
+      clipShape.quadraticCurveTo(1.05, -9, 0, -10); clipShape.quadraticCurveTo(-1.05, -9, -1.05, -5.8); clipShape.closePath();
+      const clipGeometry = new THREE.ExtrudeGeometry(clipShape, {
+        depth: 0.62, bevelEnabled: true, bevelSegments: 3, steps: 1,
+        bevelSize: 0.18, bevelThickness: 0.16, curveSegments: 10
+      });
+      const clip = new THREE.Mesh(clipGeometry, capMats.darkMetal);
+      clip.position.set(0, 59, 4.92);
+      partRegistry.cap.group.add(clip);
+      registerMesh('cap', clip, 1.0, 22);
+
+      const clipAnchor = new THREE.Mesh(new THREE.SphereGeometry(1.15, 24, 16), capMats.metal);
+      clipAnchor.position.set(0, 70.2, 4.95); clipAnchor.scale.set(0.85, 0.65, 0.45);
+      partRegistry.cap.group.add(clipAnchor);
+      registerMesh('cap', clipAnchor, 1.0, 0);
+
+      // =========================================================================
+      // 5. 3D-TO-2D CALLOUTS & RAYCASTER COMPONENT INSPECTION
+      // =========================================================================
+      const calloutItems = {};
+      Object.entries(partRegistry).forEach(([key, part]) => {
+        const anchor = new THREE.Object3D();
+        anchor.position.set(...part.localPos);
+        part.group.add(anchor);
+
+        const el = document.createElement('div');
+        el.className = `callout ${part.align === 'left' ? 'is-left' : ''}`;
+        el.style.setProperty('--dot-color', part.color);
+        el.innerHTML = `
+          <span class="callout-dot"></span>
+          <span class="callout-stem"></span>
+          <div class="callout-pill">
+            <strong>${part.name}</strong>
+            <span>${part.spec}</span>
+            <em>${part.desc}</em>
+          </div>
+        `;
+        calloutsLayer.appendChild(el);
+        calloutItems[key] = { key, anchor, el, align: part.align, color: new THREE.Color(part.color) };
+      });
+
+      const raycaster = new THREE.Raycaster();
+      const pointerNDC = new THREE.Vector2(-99, -99);
+      const allIntersectableMeshes = Object.values(partRegistry).flatMap(p => p.meshes);
+
+      let hoveredPartKey = null;
+      let isPointerDown = false;
+      let isHoveringInteractiveUI = false;
+
+      // Custom Cursor Setup
+      const cursorEl = document.getElementById('custom-cursor');
+      const cursorLabel = document.getElementById('cursor-label');
+      const mousePos = { x: -100, y: -100 };
+      const cursorPos = { x: -100, y: -100 };
+
+      document.querySelectorAll('a, button').forEach(el => {
+        el.addEventListener('mouseenter', () => { isHoveringInteractiveUI = true; });
+        el.addEventListener('mouseleave', () => { isHoveringInteractiveUI = false; });
+      });
+
+      window.addEventListener('pointermove', e => {
+        mousePos.x = e.clientX;
+        mousePos.y = e.clientY;
+        pointerNDC.x = (e.clientX / innerWidth) * 2 - 1;
+        pointerNDC.y = -(e.clientY / innerHeight) * 2 + 1;
+      }, { passive: true });
+
+      renderer.domElement.addEventListener('pointerdown', () => {
+        isPointerDown = true;
+      });
+      window.addEventListener('pointerup', () => {
+        isPointerDown = false;
+      });
+
+      function updateRaycasterAndMaterials() {
+        // Raycast hanya aktif di desktop dan saat tidak sedang drag orbit
+        if (innerWidth > 760 && !isPointerDown && !isHoveringInteractiveUI) {
+          raycaster.setFromCamera(pointerNDC, camera);
+          const hits = raycaster.intersectObjects(allIntersectableMeshes, false);
+          const nextKey = hits.length > 0 ? hits[0].object.userData.partKey : null;
+
+          if (nextKey !== hoveredPartKey) {
+            hoveredPartKey = nextKey;
+            if (hoveredPartKey) {
+              sound.playHoverTick(1120);
+            }
+          }
+        } else if (isPointerDown || isHoveringInteractiveUI) {
+          hoveredPartKey = null;
+        }
+
+        // Update Custom Cursor Class & Text
+        cursorEl.classList.toggle('is-dragging', isPointerDown);
+        cursorEl.classList.toggle('is-inspect', Boolean(hoveredPartKey && !isPointerDown));
+        cursorEl.classList.toggle('is-orbit', Boolean(!hoveredPartKey && !isPointerDown && !isHoveringInteractiveUI && pointerNDC.x > -0.25));
+        cursorEl.classList.toggle('is-link', isHoveringInteractiveUI);
+
+        if (isPointerDown) {
+          cursorLabel.textContent = 'ORBITING';
+        } else if (hoveredPartKey) {
+          cursorLabel.textContent = `INSPECT · ${partRegistry[hoveredPartKey].name}`;
+        } else {
+          cursorLabel.textContent = 'DRAG 360°';
+        }
+
+        // Sinkronisasi Opacity & Scale setiap komponen (kombinasi Scroll State + Hover Focus)
+        Object.entries(partRegistry).forEach(([key, part]) => {
+          const isFocused = hoveredPartKey === key;
+          const isDimmed = hoveredPartKey !== null && !isFocused;
+
+          // Subtle scale emphasis saat di-hover
+          const targetScale = isFocused ? 1.035 : 1.0;
+          part.currentScale = THREE.MathUtils.lerp(part.currentScale, targetScale, 0.14);
+          part.group.scale.setScalar(part.currentScale);
+
+          // Opacity mesh
+          part.meshes.forEach(mesh => {
+            let baseOp = mesh === bodyShell ? scrollVisualState.bodyOpacity : mesh.userData.baseOpacity;
+            let targetOp = isDimmed ? baseOp * 0.22 : (isFocused ? Math.min(1, baseOp * 1.25) : baseOp);
+            mesh.material.opacity = THREE.MathUtils.lerp(mesh.material.opacity, targetOp, 0.15);
+          });
+
+          // Warna & Opacity garis blueprint
+          part.edgeMats.forEach(edgeMat => {
+            const targetEdgeOp = isFocused ? 0.92 : (isDimmed ? scrollVisualState.edgeOpacity * 0.25 : scrollVisualState.edgeOpacity);
+            edgeMat.opacity = THREE.MathUtils.lerp(edgeMat.opacity, targetEdgeOp, 0.15);
+
+            const targetColor = isFocused ? calloutItems[key].color : sharedEdgeColor;
+            edgeMat.color.lerp(targetColor, 0.16);
+          });
+        });
+      }
+
+      const tempVec = new THREE.Vector3();
+      function updateCallouts() {
+        const isMobile = innerWidth < 760;
+        Object.values(calloutItems).forEach(item => {
+          const isFocused = hoveredPartKey === item.key;
+          const isDimmed = hoveredPartKey !== null && !isFocused;
+
+          // Jika di-hover, callout langsung muncul jelas meskipun belum masuk Chapter 03
+          const effectiveOpacity = isFocused
+            ? 1
+            : (isDimmed ? scrollVisualState.calloutOpacity * 0.25 : scrollVisualState.calloutOpacity);
+
+          item.el.style.opacity = effectiveOpacity.toFixed(3);
+          item.el.classList.toggle('is-focused', isFocused);
+
+          if (effectiveOpacity <= 0.01) return;
+
+          item.anchor.getWorldPosition(tempVec);
+          tempVec.project(camera);
+
+          if (tempVec.z > 1) {
+            item.el.style.opacity = 0;
+            return;
+          }
+
+          const x = (tempVec.x * 0.5 + 0.5) * innerWidth;
+          const y = (-tempVec.y * 0.5 + 0.5) * innerHeight;
+          const xOffset = item.align === 'left' ? -100 : 0;
+          const scale = isMobile ? 0.88 : (isFocused ? 1.04 : 1);
+
+          item.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(${xOffset}%, -50%) scale(${scale})`;
+        });
+      }
+
+      // =========================================================================
+      // 6. KINETIC TYPOGRAPHY (MASKED LINE REVEAL)
+      // =========================================================================
+      gsap.from('.hero .line-inner', {
+        yPercent: 115,
+        rotateZ: 2,
+        duration: 1.05,
+        stagger: 0.11,
+        ease: 'power4.out',
+        delay: 0.18
+      });
+      gsap.from('.hero-copy .eyebrow, .hero-desc, .scroll-link', {
+        y: 22,
+        opacity: 0,
+        duration: 0.85,
+        stagger: 0.09,
+        ease: 'power3.out',
+        delay: 0.3
+      });
+      gsap.from('.site-nav', { y: -18, opacity: 0, duration: 0.7, ease: 'power2.out' });
+
+      document.querySelectorAll('.chapter, .closing').forEach(section => {
+        const lines = section.querySelectorAll('.line-inner');
+        if (!lines.length) return;
+        gsap.from(lines, {
+          yPercent: 112,
+          rotateZ: 1.5,
+          duration: 0.9,
+          stagger: 0.09,
+          ease: 'power3.out',
+          scrollTrigger: {
+            trigger: section,
+            start: 'top 76%',
+            toggleActions: 'play none none reverse'
+          }
+        });
+      });
+
+      // =========================================================================
+      // 7. DARK-TO-LIGHT STUDIO TRANSITION & GSAP 4-CHAPTER STORY
+      // =========================================================================
+      const lightBg = new THREE.Color('#eef0ed');
+      const darkBg = new THREE.Color('#0f1113');
+
+      gsap.to(document.documentElement, {
+        '--bg-top': '#f3f4f1',
+        '--bg-bottom': '#e9ecea',
+        '--vignette-opacity': 0.07,
+        '--ink': '#17191b',
+        '--ink-soft': '#8d9496',
+        '--muted': '#697173',
+        '--line': 'rgba(24, 29, 31, 0.14)',
+        '--card-bg': 'rgba(241, 242, 239, 0.86)',
+        '--card-fade': 'rgba(241, 242, 239, 0.0)',
+        '--pill-bg': 'rgba(246, 247, 244, 0.90)',
+        '--pill-border': 'rgba(24, 29, 31, 0.18)',
+        ease: 'none',
+        scrollTrigger: {
+          trigger: '#journey',
+          start: 'top 85%',
+          end: 'top 15%',
+          scrub: true,
+          onUpdate: self => {
+            bgColor.copy(darkBg).lerp(lightBg, self.progress);
+            // Turunkan bloom saat background terang agar kertas blueprint tetap bersih
+            bloomPass.strength = THREE.MathUtils.lerp(0.34, 0.05, self.progress);
+          }
+        }
+      });
+
+      gsap.to(sharedEdgeColor, {
+        r: 0.13,
+        g: 0.16,
+        b: 0.18,
+        ease: 'none',
+        scrollTrigger: {
+          trigger: '#journey',
+          start: 'top 85%',
+          end: 'top 15%',
+          scrub: true
+        }
+      });
+
+      const chapterCount = document.getElementById('chapter-count');
+      const chapterFill = document.getElementById('chapter-fill');
+      const pageProgress = document.getElementById('page-progress');
+      const chapters = [...document.querySelectorAll('[data-chapter]')];
+      const startPose = { rx: 0.1, ry: -0.16, rz: -0.72 };
+
+      let lastActiveChapter = 0;
+      let capLockedPlayed = false;
+
+      const story = gsap.timeline({
+        defaults: { ease: 'none' },
+        scrollTrigger: {
+          trigger: '#journey',
+          start: 'top top',
+          end: 'bottom bottom',
+          scrub: 1.15,
+          invalidateOnRefresh: true,
+          onUpdate: self => {
+            const p = self.progress;
+            const active = Math.min(3, Math.floor(p * 4));
+            if (active !== lastActiveChapter) {
+              lastActiveChapter = active;
+              sound.playChapterDetent();
+            }
+            // Picu efek suara klik mekanis saat tutup kembali mengunci di akhir chapter 4
+            if (p > 0.94 && !capLockedPlayed && self.direction === 1) {
+              capLockedPlayed = true;
+              sound.playCapClick();
+            } else if (p < 0.85) {
+              capLockedPlayed = false;
+            }
+
+            chapterCount.textContent = `0${active + 1} / 04`;
+            chapterFill.style.transform = `scaleY(${p})`;
+            chapters.forEach((el, i) => el.classList.toggle('is-active', i === active));
+          }
+        }
+      });
+
+      story.addLabel('silhouette', 0)
+        .to(pen.rotation, { y: 0.45, z: -0.25, x: 0.18, duration: 1 }, 0)
+        .to(pen.position, { x: () => (innerWidth < 760 ? 0 : 34), y: 0, duration: 1 }, 0)
+        .to(scrollVisualState, { edgeOpacity: 0.34, duration: 1 }, 0)
+
+        .addLabel('material', 1)
+        .to(pen.rotation, { y: 1.05, z: -0.05, x: 0.24, duration: 1 }, 1)
+        .to(scrollVisualState, { bodyOpacity: 0.12, edgeOpacity: 0.56, duration: 1 }, 1)
+        .to(partRegistry.cap.group.position, { y: 20, duration: 1 }, 1.12)
+        .to(scrollVisualState, { calloutOpacity: 0.42, duration: 0.6 }, 1.4)
+
+        .addLabel('exploded', 2)
+        .to(partRegistry.ink.group.position, { y: -12, x: -1, duration: 1 }, 2)
+        .to(partRegistry.grip.group.position, { y: 12, duration: 1 }, 2)
+        .to(partRegistry.tip.group.position, { y: 22, duration: 1 }, 2)
+        .to(partRegistry.tail.group.position, { y: -13, duration: 1 }, 2)
+        .to(partRegistry.cap.group.position, { y: 49, x: 2, duration: 1 }, 2)
+        .to(pen.rotation, { y: 1.5, z: 0.12, x: 0.38, duration: 1 }, 2)
+        .to(scrollVisualState, { calloutOpacity: 1, duration: 0.4 }, 2.1)
+
+        .addLabel('reassemble', 3)
+        .to(scrollVisualState, { calloutOpacity: 0, duration: 0.35 }, 3.0)
+        .to(partRegistry.ink.group.position, { x: 0, y: 0, duration: 1 }, 3)
+        .to(partRegistry.grip.group.position, { y: 0, duration: 1 }, 3)
+        .to(partRegistry.tip.group.position, { y: 0, duration: 1 }, 3)
+        .to(partRegistry.tail.group.position, { y: 0, duration: 1 }, 3)
+        .to(partRegistry.cap.group.position, { x: 0, y: 0, duration: 1 }, 3)
+        .to(scrollVisualState, { bodyOpacity: 0.30, edgeOpacity: 0.26, duration: 1 }, 3)
+        .to(pen.rotation, { x: startPose.rx, y: startPose.ry, z: startPose.rz, duration: 1 }, 3)
+        .to(pen.position, { x: () => (innerWidth < 760 ? 3 : 25), duration: 1 }, 3);
+
+      gsap.to(pageProgress, {
+        scaleX: 1,
+        ease: 'none',
+        scrollTrigger: { trigger: document.body, start: 'top top', end: 'bottom bottom', scrub: true }
+      });
+
+      // =========================================================================
+      // 8. MAIN RENDER LOOP
+      // =========================================================================
+      let smoothVel = 0;
+
+      function render() {
+        requestAnimationFrame(render);
+
+        // Velocity Inertia pada model 3D
+        smoothVel = THREE.MathUtils.lerp(smoothVel, scrollVelocity, 0.08);
+        const clampedVel = THREE.MathUtils.clamp(smoothVel, -45, 45);
+        penInertiaPivot.rotation.x = clampedVel * 0.0028;
+        penInertiaPivot.rotation.z = -clampedVel * 0.0018;
+        penInertiaPivot.position.y = -clampedVel * 0.06;
+
+        // Smooth Custom Cursor follower
+        cursorPos.x = THREE.MathUtils.lerp(cursorPos.x, mousePos.x, 0.22);
+        cursorPos.y = THREE.MathUtils.lerp(cursorPos.y, mousePos.y, 0.22);
+        cursorEl.style.transform = `translate3d(${(cursorPos.x - 7).toFixed(1)}px, ${(cursorPos.y - 7).toFixed(1)}px, 0)`;
+
+        controls.update();
+        updateRaycasterAndMaterials();
+        updateCallouts();
+        composer.render();
+      }
+      render();
+
+      window.addEventListener('resize', () => {
+        camera.aspect = innerWidth / innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(innerWidth, innerHeight);
+        renderer.setPixelRatio(Math.min(devicePixelRatio, 1.8));
+        composer.setSize(innerWidth, innerHeight);
+        bloomPass.resolution.set(innerWidth, innerHeight);
+        controls.enableRotate = innerWidth > 760;
+        ScrollTrigger.refresh();
+      });
+
+      requestAnimationFrame(() => {
+        loading.style.opacity = '0';
+        setTimeout(() => loading.remove(), 550);
+        ScrollTrigger.refresh();
+      });
+    } catch (error) {
+      console.error(error);
+      errorBox.style.display = 'block';
+      errorBox.textContent = 'Model gagal dimuat: ' + (error?.message || error) + '. Jalankan melalui Live Server dan pastikan koneksi internet tersedia.';
+      loading.remove();
+    }
+  </script>
+</body>
+</html>
